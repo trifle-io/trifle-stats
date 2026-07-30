@@ -5,6 +5,9 @@ RSpec.describe Trifle::Stats::Operations::Timeseries::Increment do
   let(:mock_tz) do
     instance_double(TZInfo::Timezone, utc_offset: 0).tap do |tz|
       allow(tz).to receive(:utc_to_local) { |time| time }
+      allow(tz).to receive(:local_time) do |year, month, day, hour, minute, second, sub_second, _dst|
+        Time.utc(year, month, day, hour, minute, second + sub_second)
+      end
     end
   end
   let(:mock_config) do

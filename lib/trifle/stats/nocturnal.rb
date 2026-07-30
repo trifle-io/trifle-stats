@@ -26,7 +26,8 @@ module Trifle
         item = from.dup
         while item <= to
           list << item
-          item = new(item, config: config).add(offset, unit)
+          candidate = new(item, config: config).add(offset, unit)
+          item = new(candidate, config: config).floor(offset, unit)
         end
         list
       end
@@ -49,53 +50,21 @@ module Trifle
 
         case unit
         when :second
-          time + offset
+          add_elapsed(offset)
         when :minute
-          time + (offset * 60)
+          add_elapsed(offset * 60)
         when :hour
-          time + (offset * 3600)
+          add_elapsed(offset * 3600)
         when :day
-          time + (offset * 86_400)
+          add_days(calendar_offset(offset))
         when :week
-          time + (offset * 604_800)
+          add_days(calendar_offset(offset) * 7)
         when :month
-          # Handle months carefully due to varying lengths
-          result = time
-          offset.times do
-            result = add_one_month(result)
-          end
-          result
+          add_months(calendar_offset(offset))
         when :quarter
-          # Add 3 months for each quarter
-          result = time
-          (offset * 3).times do
-            result = add_one_month(result)
-          end
-          result
+          add_months(calendar_offset(offset) * 3)
         when :year
-          # Handle years carefully due to leap years
-          begin
-            Time.new(
-              time.year + offset,
-              time.month,
-              time.day,
-              time.hour,
-              time.min,
-              time.sec,
-              config.tz.utc_offset
-            )
-          rescue ArgumentError
-            # Handle edge cases like Feb 29 in non-leap years
-            Time.new(
-              time.year + offset,
-              time.month,
-              [time.day, days_in_month(time.year + offset, time.month)].min,
-              time.hour,
-              time.min,
-              time.sec,
-              time.utc_offset
-            )
-          end
+          add_years(calendar_offset(offset))
         end
       end
 
@@ -104,89 +73,193 @@ module Trifle
         raise ArgumentError, 'Segment size must be positive' unless offset.positive?
         raise ArgumentError, "Invalid unit: #{unit}" unless Trifle::Stats::Nocturnal::UNIT_MAP.values.include?(unit)
 
+        source = localized_time
+
         case unit
         when :second
           # Floor to second segment boundary
-          total_seconds = time.sec
+          total_seconds = source.sec
           floored_seconds = (total_seconds / offset) * offset
-          Time.new(time.year, time.month, time.day, time.hour, time.min, floored_seconds, time.utc_offset)
+          subtract_elapsed(source, (total_seconds - floored_seconds) + source.subsec)
 
         when :minute
           # Floor to minute segment boundary (segments start from beginning of hour)
-          minutes_from_hour_start = time.min
+          minutes_from_hour_start = source.min
           floored_minutes = (minutes_from_hour_start / offset) * offset
-          Time.new(time.year, time.month, time.day, time.hour, floored_minutes, 0, time.utc_offset)
+          seconds = ((minutes_from_hour_start - floored_minutes) * 60) + source.sec + source.subsec
+          subtract_elapsed(source, seconds)
 
         when :hour
-          # Floor to hour segment boundary (segments start from beginning of day)
-          hours_from_day_start = time.hour
-          floored_hours = (hours_from_day_start / offset) * offset
-          Time.new(time.year, time.month, time.day, floored_hours, 0, 0, time.utc_offset)
+          # Hour segments are elapsed durations anchored at local day start.
+          day_start = local_midnight(source.to_date, source)
+          segment = offset * 3600
+          elapsed = source - day_start
+          add_elapsed_to(day_start, (elapsed / segment).floor * segment)
 
         when :day
           # Floor to day segment boundary (segments start from beginning of year)
-          days_from_year_start = time.yday - 1 # yday is 1-indexed, we want 0-indexed
+          days_from_year_start = source.yday - 1 # yday is 1-indexed, we want 0-indexed
           floored_days = (days_from_year_start / offset) * offset
-          year_start = Time.new(time.year, 1, 1, 0, 0, 0, time.utc_offset)
-          result_date = year_start.to_date + floored_days
-          Time.new(result_date.year, result_date.month, result_date.day, 0, 0, 0, time.utc_offset)
+          result_date = Date.new(source.year, 1, 1) + floored_days
+          local_midnight(result_date, source)
 
         when :week
           # Floor to week segment boundary (segments start from beginning of year)
-          year_start = Time.new(time.year, 1, 1, 0, 0, 0, time.utc_offset)
+          year_start_date = Date.new(source.year, 1, 1)
 
           # Find the first week boundary of the year based on week_start
-          week_start_offset = DAYS_INTO_WEEK.fetch(
-            config.beginning_of_week
-          )
-          year_start_wday = year_start.wday
+          week_start_offset = DAYS_INTO_WEEK.fetch(config.beginning_of_week)
+          year_start_wday = year_start_date.wday
           days_to_first_week_start = (week_start_offset - year_start_wday) % 7
-          first_week_start = year_start.to_date + days_to_first_week_start
-          first_week_start_time = Time.new(first_week_start.year, first_week_start.month, first_week_start.day, 0, 0, 0, time.utc_offset) # rubocop:disable Layout/LineLength
+          first_week_start = year_start_date + days_to_first_week_start
 
           # If current time is before first week boundary, use year start
-          if time < first_week_start_time
-            year_start
+          if source.to_date < first_week_start
+            local_midnight(year_start_date, source)
           else
-            # Calculate weeks since first week start
-            weeks_since_first = ((time - first_week_start_time) / (7 * 86_400)).to_i
+            weeks_since_first = ((source.to_date - first_week_start).to_i / 7)
             floored_weeks = (weeks_since_first / offset) * offset
 
             result_date = first_week_start + (floored_weeks * 7)
-            Time.new(result_date.year, result_date.month, result_date.day, 0, 0, 0, time.utc_offset)
+            local_midnight(result_date, source)
           end
 
         when :month
           # Floor to month segment boundary (from start of year)
-          months_from_jan = time.month - 1 # 0-indexed
+          months_from_jan = source.month - 1 # 0-indexed
           floored_months = (months_from_jan / offset) * offset
-          Time.new(time.year, floored_months + 1, 1, 0, 0, 0, time.utc_offset)
+          date = Date.new(source.year, floored_months + 1, 1)
+          local_midnight(date, source)
 
         when :quarter
           # Floor to quarter segment boundary
-          current_quarter = ((time.month - 1) / 3) # 0-indexed quarters
+          current_quarter = ((source.month - 1) / 3) # 0-indexed quarters
           floored_quarters = (current_quarter / offset) * offset
           quarter_start_month = (floored_quarters * 3) + 1
-          Time.new(time.year, quarter_start_month, 1, 0, 0, 0, time.utc_offset)
+          date = Date.new(source.year, quarter_start_month, 1)
+          local_midnight(date, source)
 
         when :year
           # Floor to year segment boundary
-          floored_years = (time.year / offset) * offset
-          Time.new(floored_years, 1, 1, 0, 0, 0, time.utc_offset)
+          floored_years = (source.year / offset) * offset
+          date = Date.new(floored_years, 1, 1)
+          local_midnight(date, source)
         end
       end
 
       private
 
-      def add_one_month(time) # rubocop:disable Metrics/AbcSize
-        next_month = time.month == 12 ? 1 : time.month + 1
-        next_year = time.month == 12 ? time.year + 1 : time.year
+      def add_elapsed(seconds)
+        add_elapsed_to(time, seconds)
+      end
 
-        # Handle the case where the day doesn't exist in the next month (e.g., Jan 31 -> Feb 31)
-        max_day = days_in_month(next_year, next_month)
-        day = [time.day, max_day].min
+      def add_elapsed_to(source, seconds)
+        config.tz.utc_to_local((source + seconds).getutc)
+      end
 
-        Time.new(next_year, next_month, day, time.hour, time.min, time.sec, config.tz.utc_offset)
+      def subtract_elapsed(source, seconds)
+        config.tz.utc_to_local((source - seconds).getutc)
+      end
+
+      def add_days(days)
+        source = localized_time
+        local_time_for_source(source.to_date + days, source)
+      end
+
+      def add_months(months)
+        source = localized_time
+        total_months = (source.year * 12) + (source.month - 1) + months
+        year, month_index = total_months.divmod(12)
+        month = month_index + 1
+        day = [source.day, days_in_month(year, month)].min
+
+        local_time_for_source(Date.new(year, month, day), source)
+      end
+
+      def add_years(years)
+        source = localized_time
+        year = source.year + years
+        day = [source.day, days_in_month(year, source.month)].min
+
+        local_time_for_source(Date.new(year, source.month, day), source)
+      end
+
+      def localized_time
+        config.tz.utc_to_local(time.getutc)
+      end
+
+      def calendar_offset(offset)
+        return offset if offset.is_a?(Integer)
+
+        raise ArgumentError, 'Offset must be an integer for calendar units'
+      end
+
+      def local_midnight(date, source)
+        local_time(date, source: source, hour: 0, minute: 0, second: 0)
+      end
+
+      def local_time_for_source(date, source)
+        local_time(
+          date,
+          source: source,
+          hour: source.hour,
+          minute: source.min,
+          second: source.sec,
+          sub_second: source.subsec
+        )
+      end
+
+      def local_time(date, source:, **clock)
+        clock = { hour: 0, minute: 0, second: 0, sub_second: 0 }.merge(clock)
+        config.tz.local_time(
+          date.year, date.month, date.day,
+          clock[:hour], clock[:minute], clock[:second], clock[:sub_second], source.dst?
+        )
+      rescue TZInfo::AmbiguousTime
+        resolve_ambiguous_time(date, clock, source)
+      rescue TZInfo::PeriodNotFound
+        resolve_missing_time(date, clock, source)
+      end
+
+      def resolve_ambiguous_time(date, clock, source)
+        timestamp = local_timestamp(date, clock)
+        periods = config.tz.periods_for_local(timestamp)
+        period = periods.find { |candidate| candidate.observed_utc_offset == source.utc_offset } || periods.first
+        config.tz.utc_to_local(Time.at(timestamp.to_r - period.observed_utc_offset).utc)
+      end
+
+      def resolve_missing_time(date, clock, source)
+        timestamp = local_timestamp(date, clock)
+        transition = missing_time_transition(timestamp)
+        raise TZInfo::PeriodNotFound, timestamp.to_s unless transition
+
+        gap = transition.offset.observed_utc_offset - transition.previous_offset.observed_utc_offset
+        shifted = timestamp + gap
+        shifted_clock = { hour: shifted.hour, minute: shifted.min, second: shifted.sec, sub_second: shifted.subsec }
+        local_time(shifted.to_date, source: source, **shifted_clock)
+      end
+
+      def missing_time_transition(timestamp)
+        config.tz.transitions_up_to(timestamp + 172_800, timestamp - 172_800).find do |transition|
+          missing_time_transition?(timestamp, transition)
+        end
+      end
+
+      def missing_time_transition?(timestamp, transition)
+        previous_offset = transition.previous_offset.observed_utc_offset
+        next_offset = transition.offset.observed_utc_offset
+        return false unless next_offset > previous_offset
+
+        start_at = transition.at.to_time + previous_offset
+        end_at = transition.at.to_time + next_offset
+        timestamp >= start_at && timestamp < end_at
+      end
+
+      def local_timestamp(date, clock)
+        Time.utc(
+          date.year, date.month, date.day,
+          clock[:hour], clock[:minute], clock[:second] + clock[:sub_second]
+        )
       end
 
       def days_in_month(year, month)
