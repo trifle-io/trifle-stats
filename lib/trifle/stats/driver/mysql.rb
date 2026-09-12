@@ -67,7 +67,7 @@ module Trifle
 
         def system_data_for(key:, count: 1, tracking_key: nil)
           tracking_key ||= key.key
-          self.class.pack(hash: { count: count, keys: { tracking_key => count } })
+          self.class.pack(hash: { count: count, keys: { Path.escape_segment(tracking_key) => count } })
         end
 
         def inc(keys:, values:, count: 1, tracking_key: nil)
@@ -234,9 +234,8 @@ module Trifle
 
         def build_inc_json_set_expression(data)
           expression = +'JSON_SET(COALESCE(`data`, JSON_OBJECT())'
-          data.each_key do |path_key|
-            path = json_path_for(path_key)
-            expression << ", '#{path}', (COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(COALESCE(`data`, JSON_OBJECT()), '#{path}')) AS DECIMAL(65,10)), 0) + CAST(? AS DECIMAL(65,10)))" # rubocop:disable Layout/LineLength
+          data.each_key do |_path_key|
+            expression << ', ?, (COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(COALESCE(`data`, JSON_OBJECT()), ?)) AS DECIMAL(65,10)), 0) + CAST(? AS DECIMAL(65,10)))' # rubocop:disable Layout/LineLength
           end
           expression << ')'
           expression
@@ -244,9 +243,8 @@ module Trifle
 
         def build_set_json_set_expression(data)
           expression = +'JSON_SET(COALESCE(`data`, JSON_OBJECT())'
-          data.each_key do |path_key|
-            path = json_path_for(path_key)
-            expression << ", '#{path}', CAST(? AS JSON)"
+          data.each_key do |_path_key|
+            expression << ', ?, CAST(? AS JSON)'
           end
           expression << ')'
           expression
@@ -257,15 +255,15 @@ module Trifle
         end
 
         def increment_values(data)
-          data.map do |key, value|
-            next value if value.is_a?(Numeric)
+          data.flat_map do |key, value|
+            next [json_path_for(key), json_path_for(key), value] if value.is_a?(Numeric)
 
             raise ArgumentError, "increment requires numeric value for key #{key.inspect}"
           end
         end
 
         def serialized_set_values(data)
-          data.values.map { |value| JSON.generate(value) }
+          data.flat_map { |key, value| [json_path_for(key), JSON.generate(value)] }
         end
 
         def normalize_query_value(value)
@@ -292,8 +290,7 @@ module Trifle
         end
 
         def json_path_for(key)
-          escaped = key.to_s.gsub('\\', '\\\\').gsub('"', '\"').gsub("'", "''")
-          "$.\"#{escaped}\""
+          "$.#{JSON.generate(key.to_s)}"
         end
 
         def with_transaction(connection)

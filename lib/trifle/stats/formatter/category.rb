@@ -34,11 +34,11 @@ module Trifle
         def aggregate_slice(slice_values:, resolved_paths:, block: nil)
           slice_values.each_with_object(Hash.new(0.0)) do |data, acc|
             resolved_paths.each do |path_segments|
-              full_key = path_segments.join('.')
+              full_key = Path.join(path_segments)
               raw_value = PathUtils.fetch_path(data, path_segments)
 
               key, numeric_value = apply_transform(block, full_key, raw_value)
-              acc[key] += (numeric_value || 0).to_f
+              acc[key] += numeric_value.respond_to?(:to_f) ? numeric_value.to_f : 0.0
             end
           end
         end

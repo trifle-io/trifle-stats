@@ -1,5 +1,6 @@
 require "bundler/setup"
 require "trifle/stats"
+require_relative "support/escaped_path_driver_examples"
 
 RSpec.configure do |config|
   # Enable flags like --only-failures and --next-failure

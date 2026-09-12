@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require 'bigdecimal'
+require_relative '../path'
+require_relative '../path/codec'
 
 module Trifle
   module Stats
@@ -12,13 +14,25 @@ module Trifle
 
         module ClassMethods
           def pack(hash:, prefix: nil)
+            pack_fields(hash, prefix.nil? ? [] : Path.segments(prefix), :input)
+          end
+
+          # Flatten decoded values into public escaped paths, not storage keys.
+          def pack_tree(hash:)
+            pack_fields(hash, [], :tree)
+          end
+
+          def pack_fields(hash, prefix, mode) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
             hash.inject({}) do |o, (k, v)|
-              key = [prefix, k].compact.join('.')
+              segments = mode == :tree ? [k.to_s] : Path.segments(k.to_s)
+              segments = [''] if segments.empty?
+              path = prefix + segments
               if v.instance_of?(Hash)
                 o.update(
-                  pack(hash: v, prefix: key)
+                  pack_fields(v, path, mode)
                 )
               else
+                key = mode == :tree ? Path.join(path) : path.map { |segment| Path::Codec.encode(segment) }.join('.')
                 o.update({ key => v })
               end
             end
@@ -28,8 +42,17 @@ module Trifle
             hash.inject({}) do |out, (key, v)|
               deep_merge(
                 out,
-                key.split('.').reverse.inject(v) { |o, k| { k => o } }
+                key.split('.', -1).reverse.inject(decode_tree(v)) { |o, k| { Path::Codec.decode(k) => o } }
               )
+            end
+          end
+
+          def decode_tree(value)
+            case value
+            when Hash
+              value.to_h { |key, child| [Path::Codec.decode(key.to_s), decode_tree(child)] }
+            else
+              value
             end
           end
 

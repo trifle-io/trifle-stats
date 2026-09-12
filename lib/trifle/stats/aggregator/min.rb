@@ -9,7 +9,7 @@ module Trifle
         def aggregate(series:, path:, slices: 1)
           return [] if series[:at].empty?
 
-          keys = path.split('.')
+          keys = Path.segments(path)
           result = series[:values].map do |data|
             data.dig(*keys)
           end

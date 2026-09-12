@@ -1,6 +1,8 @@
 require 'mongo'
 
 RSpec.describe Trifle::Stats::Driver::Mongo do
+  it_behaves_like 'an escaped-path storage driver'
+
   let(:mongo_url) { ENV['MONGODB_URL'] || 'mongodb://mongo:27017/trifle_stats_test' }
   let(:mongo_client) { Mongo::Client.new(mongo_url) }
   let(:driver) { described_class.new(mongo_client, collection_name: 'test_stats_separated', joined_identifier: nil) }

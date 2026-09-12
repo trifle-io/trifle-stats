@@ -56,6 +56,16 @@ RSpec.describe Trifle::Stats::Driver::Api do
     expect(transport.calls.size).to eq(1)
   end
 
+  it 'sends public escaped fields without storage encoding' do
+    transport = RecordingTransport.new
+    driver = described_class.new(token: 'secret', project_id: 'project-1', transport: transport)
+    values = { 'jobs.test\.rb' => 2, 'jobs.\*' => 5, 'test%2Erb' => 7 }
+    driver.direct_write(operation: :track, key: 'Trifle.Jobs.Worker', at: Time.now, values: values)
+    body = JSON.parse(Zlib.gunzip(transport.calls.first.fetch(:request).body))
+    expect(body['key']).to eq('Trifle.Jobs.Worker')
+    expect(body['values']).to eq(values)
+  end
+
   it 'validates credentials and rejects unsupported operations' do
     expect { described_class.new(token: '', project_id: 'project-1') }.to raise_error(ArgumentError)
     driver = described_class.new(token: 'secret', project_id: 'project-1')

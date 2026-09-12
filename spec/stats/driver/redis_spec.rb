@@ -1,6 +1,8 @@
 require 'redis'
 
 RSpec.describe Trifle::Stats::Driver::Redis do
+  it_behaves_like 'an escaped-path storage driver'
+
   let(:redis_client) { Redis.new(url: ENV.fetch('REDIS_URL', 'redis://redis:6379/15')) }
   let(:driver) { described_class.new(redis_client, prefix: 'test') }
 

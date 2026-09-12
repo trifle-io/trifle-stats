@@ -2,6 +2,8 @@ require 'mysql2'
 require 'time'
 
 RSpec.describe Trifle::Stats::Driver::Mysql do
+  it_behaves_like 'an escaped-path storage driver'
+
   let(:mysql_config) do
     {
       host: ENV.fetch('MYSQL_HOST', 'mysql'),

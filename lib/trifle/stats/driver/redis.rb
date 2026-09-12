@@ -28,7 +28,7 @@ module Trifle
 
         def system_data_for(key:, count: 1, tracking_key: nil)
           tracking_key ||= key.key
-          self.class.pack(hash: { count: count, keys: { tracking_key => count } })
+          self.class.pack(hash: { count: count, keys: { Path.escape_segment(tracking_key) => count } })
         end
 
         def inc(keys:, values:, count: 1, tracking_key: nil) # rubocop:disable Metrics/MethodLength

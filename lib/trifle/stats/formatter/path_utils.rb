@@ -6,12 +6,14 @@ module Trifle
       require 'set'
 
       module PathUtils
+        WILDCARD = Object.new.freeze
+
         module_function
 
         def split_path(path)
           return [] if path.nil? || path.empty?
 
-          path.split('.').map(&:to_s)
+          Path.parse(path).map { |segment| segment.wildcard ? WILDCARD : segment.value }
         end
 
         def resolve_paths(values_list, segments)
@@ -19,10 +21,10 @@ module Trifle
         end
 
         def resolve_concrete_paths(values_list, segments)
-          if segments.include?('*')
+          if segments.include?(WILDCARD)
             resolve_paths(values_list, segments)
           elsif map_target?(values_list, segments)
-            expanded = resolve_paths(values_list, segments + ['*'])
+            expanded = resolve_paths(values_list, segments + [WILDCARD])
             expanded.empty? ? [segments] : expanded
           else
             [segments]
@@ -42,7 +44,7 @@ module Trifle
 
           segment, *rest = segments
 
-          if segment == '*'
+          if segment.equal?(WILDCARD)
             collect_keys(values_list, acc).flat_map do |key|
               expand(values_list, rest, acc + [key])
             end

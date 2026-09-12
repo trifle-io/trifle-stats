@@ -53,7 +53,7 @@ module Trifle
 
         def system_data_for(key:, count: 1, tracking_key: nil)
           tracking_key ||= key.key
-          self.class.pack(hash: { count: count, keys: { tracking_key => count } })
+          self.class.pack(hash: { count: count, keys: { Path.escape_segment(tracking_key) => count } })
         end
 
         def inc(keys:, values:, count: 1, tracking_key: nil)
@@ -73,7 +73,7 @@ module Trifle
           placeholders = identifier.each_with_index.map { |_, i| "$#{i + 1}" }.join(', ')
           expression = data.inject("to_jsonb(#{table_name}.data)") do |o, (k, v)|
             path = escape_string(k.to_s)
-            "jsonb_set(#{o}, '{#{path}}', (COALESCE(#{table_name}.data->>'#{path}', '0')::numeric + #{numeric_value(k, v)})::text::jsonb)" # rubocop:disable Layout/LineLength
+            "jsonb_set(#{o}, ARRAY['#{path}'], (COALESCE(#{table_name}.data->>'#{path}', '0')::numeric + #{numeric_value(k, v)})::text::jsonb)" # rubocop:disable Layout/LineLength
           end
 
           query = <<-SQL
@@ -109,7 +109,7 @@ module Trifle
           params = query_params(identifier) + [data.to_json]
           expression = data.inject("to_jsonb(#{table_name}.data)") do |o, (k, v)|
             params << v.to_json
-            "jsonb_set(#{o}, '{#{escape_string(k.to_s)}}', $#{params.size}::jsonb)"
+            "jsonb_set(#{o}, ARRAY['#{escape_string(k.to_s)}'], $#{params.size}::jsonb)"
           end
 
           query = <<-SQL

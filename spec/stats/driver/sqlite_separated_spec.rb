@@ -2,6 +2,8 @@ require 'sqlite3'
 require 'time'
 
 RSpec.describe Trifle::Stats::Driver::Sqlite do
+  it_behaves_like 'an escaped-path storage driver'
+
   let(:sqlite_client) { SQLite3::Database.new(':memory:') }
   let(:driver) { described_class.new(sqlite_client, table_name: 'test_stats_separated', joined_identifier: nil) }
 

@@ -52,7 +52,7 @@ module Trifle
 
         def system_data_for(key:, count: 1, tracking_key: nil)
           tracking_key ||= key.key
-          self.class.pack(hash: { data: { count: count, keys: { tracking_key => count } } })
+          self.class.pack(hash: { data: { count: count, keys: { Path.escape_segment(tracking_key) => count } } })
         end
 
         def inc(keys:, values:, count: 1, tracking_key: nil) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/MethodLength, Metrics/PerceivedComplexity
@@ -175,7 +175,7 @@ module Trifle
             o.merge(
               Nocturnal::Key.new(
                 key: d['key'], granularity: d['granularity'], at: d['at']
-              ).identifier(separator, @joined_identifier) => d['data']
+              ).identifier(separator, @joined_identifier) => self.class.decode_tree(d['data'])
             )
           end
 
@@ -190,7 +190,7 @@ module Trifle
           ).sort(at: -1).first # rubocop:disable Style/RedundantSort
           return [] if data.nil?
 
-          [data['at'], data['data']]
+          [data['at'], self.class.decode_tree(data['data'])]
         end
 
         def self.normalize_joined_identifier(value)

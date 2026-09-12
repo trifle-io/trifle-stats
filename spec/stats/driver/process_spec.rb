@@ -1,4 +1,6 @@
 RSpec.describe Trifle::Stats::Driver::Process do
+  it_behaves_like 'an escaped-path storage driver'
+
   let(:driver) { described_class.new }
 
   before(:each) do

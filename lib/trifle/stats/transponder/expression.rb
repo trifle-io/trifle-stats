@@ -49,13 +49,13 @@ module Trifle
         end
 
         def ensure_no_wildcards!(paths, response)
-          wildcard = paths.any? { |path| path.include?('*') } || response.include?('*')
+          wildcard = paths.any? { |path| Path.wildcard?(path) } || Path.wildcard?(response)
           raise ArgumentError, 'Wildcard paths are not supported yet.' if wildcard
         end
 
         def build_env(data, paths)
           ExpressionEngine.allowed_vars(paths.length).zip(paths).to_h do |var, path|
-            [var, data.dig(*path.split('.'))]
+            [var, data.dig(*Path.segments(path))]
           end
         end
 
@@ -70,7 +70,7 @@ module Trifle
         end
 
         def put_response(data, response, value)
-          keys = response.split('.')
+          keys = Path.segments(response)
           raise ArgumentError, "Cannot write to response path #{response}." unless can_create_path?(data, keys)
 
           updated = deep_dup(data)

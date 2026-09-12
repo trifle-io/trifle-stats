@@ -15,7 +15,7 @@ module Trifle
           zipped = series[:at].zip(values)
 
           resolved_paths.each_with_object({}) do |path_segments, acc|
-            full_key = path_segments.join('.')
+            full_key = Path.join(path_segments)
             timeline = zipped.map do |at, data|
               value = PathUtils.fetch_path(data, path_segments)
               [at, value]
@@ -41,7 +41,8 @@ module Trifle
 
           relevant.each_slice(slice_size).map do |slice|
             slice.map do |at, value|
-              block ? block.call(at, value) : [at, value.to_f]
+              formatted = value.respond_to?(:to_f) ? value.to_f : 0.0
+              block ? block.call(at, value) : [at, formatted]
             end
           end
         end

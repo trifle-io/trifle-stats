@@ -2,6 +2,8 @@ require 'pg'
 require 'time'
 
 RSpec.describe Trifle::Stats::Driver::Postgres do
+  it_behaves_like 'an escaped-path storage driver'
+
   let(:pg_client) { PG.connect(ENV.fetch('DATABASE_URL', 'postgresql://postgres:password@postgres:5432/postgres')) }
   let(:driver) { described_class.new(pg_client, table_name: 'test_stats_separated', joined_identifier: nil) }
 

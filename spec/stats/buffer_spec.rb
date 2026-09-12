@@ -20,7 +20,7 @@ RSpec.describe Trifle::Stats::Buffer do
       buffer = described_class.new(driver: driver, duration: 60, size: 2, aggregate: true, async: false)
       counts = []
       allow(driver).to receive(:inc) do |args|
-        counts << args[:values][:count]
+        counts << args[:values]['count']
       end
 
       4.times { buffer.inc(keys: [key], values: { count: 1 }) }
@@ -35,7 +35,7 @@ RSpec.describe Trifle::Stats::Buffer do
 
       expect(driver).to receive(:inc).with(
         keys: [key],
-        values: { count: 3, nested: { requests: 4 } },
+        values: { 'count' => 3, 'nested' => { 'requests' => 4 } },
         count: 2
       )
 
@@ -50,7 +50,7 @@ RSpec.describe Trifle::Stats::Buffer do
 
       expect(driver).to receive(:set).with(
         keys: [key],
-        values: { state: 'done', detail: { attempts: 3 } },
+        values: { 'state' => 'done', 'detail' => { 'attempts' => 3 } },
         count: 2
       )
 
@@ -93,7 +93,7 @@ RSpec.describe Trifle::Stats::Buffer do
     it 'flushes outstanding operations when shutting down' do
       buffer = described_class.new(driver: driver, duration: 60, size: 10, aggregate: false, async: false)
 
-      expect(driver).to receive(:inc).with(keys: [key], values: { count: 5 }, count: 1)
+      expect(driver).to receive(:inc).with(keys: [key], values: { 'count' => 5 }, count: 1)
       buffer.inc(keys: [key], values: { count: 5 })
 
       buffer.shutdown!

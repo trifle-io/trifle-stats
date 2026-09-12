@@ -207,6 +207,7 @@ module Trifle
     end
 
     class Buffer # rubocop:disable Metrics/ClassLength
+      include Trifle::Stats::Mixins::Packer
       DEFAULT_DURATION = 1
       DEFAULT_SIZE = 256
 
@@ -279,6 +280,9 @@ module Trifle
       private
 
       def enqueue(operation, keys:, values:, tracking_key:)
+        # Canonicalize equivalent flat/nested and escaped path spellings before aggregation.
+        packed = self.class.pack(hash: values)
+        values = Trifle::Stats::Path.escape_keys(self.class.unpack(hash: packed))
         should_flush = false
         @mutex.synchronize do
           @queue.store(operation, keys, values, tracking_key)
