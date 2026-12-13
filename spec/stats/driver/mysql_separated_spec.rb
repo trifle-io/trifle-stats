@@ -107,7 +107,11 @@ RSpec.describe Trifle::Stats::Driver::Mysql do
     end
 
     it 'tracks system data in separated mode' do
-      driver.set(keys: [keys.first], values: { state: 'ok' }, count: 2, tracking_key: 'custom')
+      config = Trifle::Stats::Configuration.new
+      config.driver = driver
+      config.buffer_enabled = false
+      config.granularities = [keys.first.granularity]
+      2.times { Trifle::Stats.assert(key: keys.first.key, at: keys.first.at, values: { state: 'ok' }, untracked: true, config: config) }
 
       system_key = Trifle::Stats::Nocturnal::Key.new(
         key: '__system__key__',
@@ -117,7 +121,7 @@ RSpec.describe Trifle::Stats::Driver::Mysql do
       values = driver.get(keys: [system_key]).first
       expect(values).to eq({
         'count' => 2.0,
-        'keys' => { 'custom' => 2.0 }
+        'keys' => { '__untracked__' => 2.0 }
       })
     end
   end

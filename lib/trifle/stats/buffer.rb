@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative 'writes'
+
 module Trifle
   module Stats
     module BufferRegistry
@@ -170,7 +172,8 @@ module Trifle
             if value.is_a?(Hash)
               merge_increment(current.fetch(key, {}), value)
             else
-              current.fetch(key, 0).to_i + value.to_i
+              existing = current.fetch(key, 0)
+              existing.is_a?(Numeric) && value.is_a?(Numeric) ? existing + value : existing.to_i + value.to_i
             end
         end
         current
@@ -233,13 +236,16 @@ module Trifle
         end
       end
 
-      def initialize(driver:, duration: DEFAULT_DURATION, size: DEFAULT_SIZE, aggregate: true, async: true) # rubocop:disable Metrics/MethodLength
+      def initialize(driver:, duration: DEFAULT_DURATION, size: DEFAULT_SIZE, aggregate: true, async: true, system_tracking: true) # rubocop:disable Metrics/MethodLength
         @driver = driver
         @duration = duration.to_f
         @size = size.to_i.positive? ? size.to_i : 1
         @async = async
-        @queue = BufferQueue.new(aggregate: aggregate)
+        @system_tracking = system_tracking
+        @aggregate = aggregate
+        @queue = BufferQueue.new(aggregate: aggregate && !Writes.batched?(driver))
         @mutex = Mutex.new
+        @flush_mutex = Mutex.new
         @stopped = false
         @flush_pending = false
         @pending_condition = ConditionVariable.new
@@ -256,10 +262,10 @@ module Trifle
       end
 
       def flush!
-        actions = drain_actions(reset_pending: true)
-        return if actions.nil?
-
-        process(actions)
+        @flush_mutex.synchronize do
+          actions = drain_actions(reset_pending: true)
+          process(actions) if actions
+        end
       end
 
       def shutdown!
@@ -273,8 +279,10 @@ module Trifle
       end
 
       def flush_from_registry!
-        actions = drain_pending_actions
-        process(actions) if actions
+        @flush_mutex.synchronize do
+          actions = drain_pending_actions
+          process(actions) if actions
+        end
       end
 
       private
@@ -355,27 +363,9 @@ module Trifle
       end
 
       def process(actions)
-        actions.each { |action| dispatch_action(action) }
+        Writes.flush(@driver, actions, system_tracking: @system_tracking, aggregate: @aggregate)
       ensure
         release_active_record_connection
-      end
-
-      def dispatch_action(action)
-        payload = action_payload(action)
-
-        if action[:tracking_key]
-          @driver.public_send(action[:operation], **payload.merge(tracking_key: action[:tracking_key]))
-        else
-          @driver.public_send(action[:operation], **payload)
-        end
-      end
-
-      def action_payload(action)
-        {
-          keys: action[:keys],
-          values: action[:values],
-          count: action[:count] || 1
-        }
       end
 
       def start_worker
@@ -384,7 +374,11 @@ module Trifle
             break if @stopped
 
             sleep(@duration)
-            request_async_flush
+            begin
+              request_async_flush
+            rescue StandardError => e
+              warn("Trifle Stats flush failed: #{e.message}")
+            end
           end
         end
       end

@@ -136,7 +136,11 @@ RSpec.describe Trifle::Stats::Driver::Mysql do
     end
 
     it 'tracks system writes using count and custom tracking key' do
-      driver.inc(keys: [keys.first], values: { count: 2 }, count: 3, tracking_key: 'manual')
+      config = Trifle::Stats::Configuration.new
+      config.driver = driver
+      config.buffer_enabled = false
+      config.granularities = [keys.first.granularity]
+      3.times { Trifle::Stats.track(key: 'manual', at: keys.first.at, values: { count: 2 }, config: config) }
 
       system_key = Trifle::Stats::Nocturnal::Key.new(
         key: '__system__key__',
@@ -154,11 +158,15 @@ RSpec.describe Trifle::Stats::Driver::Mysql do
       disabled = described_class.new(
         mysql_client,
         table_name: table_name,
-        joined_identifier: :full,
-        system_tracking: false
+        joined_identifier: :full
       )
 
-      disabled.inc(keys: [keys.first], values: { count: 2 }, count: 4)
+      config = Trifle::Stats::Configuration.new
+      config.driver = disabled
+      config.system_tracking = false
+      config.buffer_enabled = false
+      config.granularities = [keys.first.granularity]
+      Trifle::Stats.track(key: keys.first.key, at: keys.first.at, values: { count: 2 }, config: config)
 
       system_key = Trifle::Stats::Nocturnal::Key.new(
         key: '__system__key__',

@@ -1,18 +1,19 @@
 # frozen_string_literal: true
 
 require_relative '../mixins/packer'
+require_relative '../writes'
 
 module Trifle
   module Stats
     module Driver
       class Redis
         include Mixins::Packer
+        include Writes::Driver
         attr_accessor :client, :prefix, :separator
 
-        def initialize(client, prefix: 'trfl', system_tracking: true)
+        def initialize(client, prefix: 'trfl')
           @client = client
           @prefix = prefix
-          @system_tracking = system_tracking
           @separator = '::'
         end
 
@@ -20,41 +21,17 @@ module Trifle
           "#{self.class.name}(J)"
         end
 
-        def system_join_for(key:)
-          key = Nocturnal::Key.new(key: '__system__key__', granularity: key.granularity, at: key.at)
-          key.prefix = prefix
-          key.join(separator)
-        end
-
-        def system_data_for(key:, count: 1, tracking_key: nil)
-          tracking_key ||= key.key
-          self.class.pack(hash: { count: count, keys: { Path.escape_segment(tracking_key) => count } })
-        end
-
-        def inc(keys:, values:, count: 1, tracking_key: nil) # rubocop:disable Metrics/MethodLength
-          packed = self.class.pack(hash: values)
+        def write_updates(updates)
           client.pipelined do |pipeline|
-            keys.each do |key|
+            updates.each do |row|
+              key = row.fetch(:key).dup
               key.prefix = prefix
-              pkey = key.join(separator)
-
-              packed.each do |k, c|
-                pipeline.hincrby(pkey, k, c)
+              packed = self.class.pack(hash: row.fetch(:values))
+              if row.fetch(:operation) == :inc
+                packed.each { |field, delta| pipeline.hincrby(key.join(separator), field, delta) }
+              else
+                pipeline.hmset(key.join(separator), *packed)
               end
-              track_system_data(pipeline, key, count, tracking_key)
-            end
-          end
-        end
-
-        def set(keys:, values:, count: 1, tracking_key: nil)
-          packed = self.class.pack(hash: values)
-          client.pipelined do |pipeline|
-            keys.each do |key|
-              key.prefix = prefix
-              pkey = key.join(separator)
-
-              pipeline.hmset(pkey, *packed)
-              track_system_data(pipeline, key, count, tracking_key)
             end
           end
         end
@@ -76,17 +53,6 @@ module Trifle
 
         def scan(*)
           []
-        end
-
-        private
-
-        def track_system_data(pipeline, key, count, tracking_key)
-          return unless @system_tracking
-
-          skey = system_join_for(key: key)
-          system_data_for(key: key, count: count, tracking_key: tracking_key).each do |k, c|
-            pipeline.hincrby(skey, k, c)
-          end
         end
       end
     end

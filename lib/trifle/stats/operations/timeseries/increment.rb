@@ -55,11 +55,7 @@ module Trifle
               values: values
             }
 
-            if tracking_key
-              config.storage.inc(**payload.merge(tracking_key: tracking_key))
-            else
-              config.storage.inc(**payload)
-            end
+            config.write(:inc, **payload, tracking_key: tracking_key)
           end
 
           def localized_time(time)

@@ -1,20 +1,21 @@
 # frozen_string_literal: true
 
 require_relative '../mixins/packer'
+require_relative '../writes'
 
 module Trifle
   module Stats
     module Driver
       class Postgres # rubocop:disable Metrics/ClassLength
         include Mixins::Packer
+        include Writes::Driver
         attr_accessor :client, :table_name, :ping_table_name
 
-        def initialize(client = PG::Connection.new, table_name: 'trifle_stats', joined_identifier: :full, ping_table_name: nil, system_tracking: true) # rubocop:disable Layout/LineLength
+        def initialize(client = PG::Connection.new, table_name: 'trifle_stats', joined_identifier: :full, ping_table_name: nil) # rubocop:disable Layout/LineLength
           @client = client
           @table_name = table_name
           @ping_table_name = ping_table_name || "#{table_name}_ping"
           @joined_identifier = self.class.normalize_joined_identifier(joined_identifier)
-          @system_tracking = system_tracking
           @separator = '::'
         end
 
@@ -44,29 +45,19 @@ module Trifle
           "#{self.class.name}(#{mode})"
         end
 
-        attr_reader :separator
-
-        def system_identifier_for(key:)
-          key = Nocturnal::Key.new(key: '__system__key__', granularity: key.granularity, at: key.at)
-          identifier_for(key)
-        end
-
-        def system_data_for(key:, count: 1, tracking_key: nil)
-          tracking_key ||= key.key
-          self.class.pack(hash: { count: count, keys: { Path.escape_segment(tracking_key) => count } })
-        end
-
-        def inc(keys:, values:, count: 1, tracking_key: nil)
-          data = self.class.pack(hash: values)
-          client.transaction do |c|
-            keys.map do |key|
-              identifier = identifier_for(key)
-              query, params = inc_query(identifier: identifier, data: data)
-              c.exec_params(query, params)
-              track_system_data(c, key, count, tracking_key)
+        def write_updates(updates)
+          client.transaction do |connection|
+            updates.map do |row|
+              identifier = identifier_for(row.fetch(:key))
+              data = self.class.pack(hash: row.fetch(:values))
+              builder = row.fetch(:operation) == :inc ? :inc_query : :set_query
+              query, params = send(builder, identifier: identifier, data: data)
+              connection.exec_params(query, params)
             end
           end
         end
+
+        attr_reader :separator
 
         def inc_query(identifier:, data:) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
           columns = identifier.keys.join(', ')
@@ -81,26 +72,6 @@ module Trifle
             ON CONFLICT (#{columns}) DO UPDATE SET data = #{expression};
           SQL
           [query, query_params(identifier) + [data.to_json]]
-        end
-
-        def set(keys:, values:, count: 1, tracking_key: nil)
-          data = self.class.pack(hash: values)
-          client.transaction do |c|
-            keys.map do |key|
-              identifier = identifier_for(key)
-              query, params = set_query(identifier: identifier, data: data)
-              c.exec_params(query, params)
-              track_system_data(c, key, count, tracking_key)
-            end
-          end
-        end
-
-        def track_system_data(connection, key, count, tracking_key)
-          return unless @system_tracking
-
-          system_data = system_data_for(key: key, count: count, tracking_key: tracking_key)
-          query, params = inc_query(identifier: system_identifier_for(key: key), data: system_data)
-          connection.exec_params(query, params)
         end
 
         def set_query(identifier:, data:) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength

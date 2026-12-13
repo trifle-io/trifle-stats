@@ -1,20 +1,21 @@
 # frozen_string_literal: true
 
 require_relative '../mixins/packer'
+require_relative '../writes'
 
 module Trifle
   module Stats
     module Driver
       class Mongo # rubocop:disable Metrics/ClassLength
         include Mixins::Packer
+        include Writes::Driver
         attr_accessor :client, :collection_name
 
-        def initialize(client, collection_name: 'trifle_stats', joined_identifier: :full, expire_after: nil, system_tracking: true, bulk_write: true) # rubocop:disable Layout/LineLength, Metrics/ParameterLists
+        def initialize(client, collection_name: 'trifle_stats', joined_identifier: :full, expire_after: nil, bulk_write: true) # rubocop:disable Layout/LineLength, Metrics/ParameterLists
           @client = client
           @collection_name = collection_name
           @joined_identifier = self.class.normalize_joined_identifier(joined_identifier)
           @expire_after = expire_after
-          @system_tracking = system_tracking
           @bulk_write = bulk_write
           @separator = '::'
         end
@@ -43,95 +44,28 @@ module Trifle
           "#{self.class.name}(#{mode})"
         end
 
+        def batch_flush?
+          true
+        end
+
+        def write_updates(updates)
+          return if updates.empty?
+
+          operations = updates.map do |row|
+            key = row.fetch(:key)
+            data = self.class.pack(hash: { data: row.fetch(:values) })
+            expire_at = @expire_after ? key.at + @expire_after : nil
+            upsert_operation("$#{row.fetch(:operation)}", filter: identifier_for(key), data: data, expire_at: expire_at)
+          end
+          return collection.bulk_write(operations, ordered: true) if @bulk_write
+
+          operations.each do |operation|
+            write = operation.fetch(:update_many)
+            collection.update_many(write[:filter], write[:update], upsert: true)
+          end
+        end
+
         attr_reader :separator
-
-        def system_identifier_for(key:)
-          key = Nocturnal::Key.new(key: '__system__key__', granularity: key.granularity, at: key.at)
-          identifier_for(key)
-        end
-
-        def system_data_for(key:, count: 1, tracking_key: nil)
-          tracking_key ||= key.key
-          self.class.pack(hash: { data: { count: count, keys: { Path.escape_segment(tracking_key) => count } } })
-        end
-
-        def inc(keys:, values:, count: 1, tracking_key: nil) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/MethodLength, Metrics/PerceivedComplexity
-          data = self.class.pack(hash: { data: values })
-
-          if @bulk_write
-            operations = keys.each_with_object([]) do |key, ops|
-              filter = identifier_for(key)
-              expire_at = @expire_after ? key.at + @expire_after : nil
-
-              ops << upsert_operation('$inc', filter: filter, data: data, expire_at: expire_at)
-              next unless @system_tracking
-
-              ops << upsert_operation(
-                '$inc',
-                filter: system_identifier_for(key: key),
-                data: system_data_for(key: key, count: count, tracking_key: tracking_key),
-                expire_at: expire_at
-              )
-            end
-
-            collection.bulk_write(operations)
-          else
-            keys.each do |key|
-              filter = identifier_for(key)
-              expire_at = @expire_after ? key.at + @expire_after : nil
-              update = build_update('$inc', data: data, expire_at: expire_at)
-
-              collection.update_many(filter, update, upsert: true)
-              next unless @system_tracking
-
-              system_update = build_update(
-                '$inc',
-                data: system_data_for(key: key, count: count, tracking_key: tracking_key),
-                expire_at: expire_at
-              )
-              collection.update_many(system_identifier_for(key: key), system_update, upsert: true)
-            end
-          end
-        end
-
-        def set(keys:, values:, count: 1, tracking_key: nil) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/MethodLength, Metrics/PerceivedComplexity
-          data = self.class.pack(hash: { data: values })
-
-          if @bulk_write
-            operations = keys.each_with_object([]) do |key, ops|
-              filter = identifier_for(key)
-              expire_at = @expire_after ? key.at + @expire_after : nil
-
-              ops << upsert_operation('$set', filter: filter, data: data, expire_at: expire_at)
-              next unless @system_tracking
-
-              ops << upsert_operation(
-                '$inc',
-                filter: system_identifier_for(key: key),
-                data: system_data_for(key: key, count: count, tracking_key: tracking_key),
-                expire_at: expire_at
-              )
-            end
-
-            collection.bulk_write(operations)
-          else
-            keys.each do |key|
-              filter = identifier_for(key)
-              expire_at = @expire_after ? key.at + @expire_after : nil
-              update = build_update('$set', data: data, expire_at: expire_at)
-
-              collection.update_many(filter, update, upsert: true)
-              next unless @system_tracking
-
-              system_update = build_update(
-                '$inc',
-                data: system_data_for(key: key, count: count, tracking_key: tracking_key),
-                expire_at: expire_at
-              )
-              collection.update_many(system_identifier_for(key: key), system_update, upsert: true)
-            end
-          end
-        end
 
         def ping(key:, values:) # rubocop:disable Metrics/MethodLength
           return [] if @joined_identifier

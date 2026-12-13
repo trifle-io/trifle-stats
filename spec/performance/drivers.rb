@@ -11,7 +11,7 @@ module Performance
       client.flushall
 
       Trifle::Stats::Configuration.new.tap do |config|
-        config.driver = Trifle::Stats::Driver::Redis.new(client, system_tracking: true)
+        config.driver = Trifle::Stats::Driver::Redis.new(client)
         config.buffer_enabled = false
       end
     end
@@ -22,8 +22,8 @@ module Performance
       Trifle::Stats::Driver::Mongo.setup!(client, joined_identifier: nil)
 
       Trifle::Stats::Configuration.new.tap do |config|
-        config.driver = Trifle::Stats::Driver::Mongo.new(client, joined_identifier: nil, system_tracking: true)
-       config.buffer_enabled = false
+        config.driver = Trifle::Stats::Driver::Mongo.new(client, joined_identifier: nil)
+        config.buffer_enabled = false
       end
     end
 
@@ -33,7 +33,7 @@ module Performance
       Trifle::Stats::Driver::Mongo.setup!(client)
 
       Trifle::Stats::Configuration.new.tap do |config|
-        config.driver = Trifle::Stats::Driver::Mongo.new(client, expire_after: 10, system_tracking: true)
+        config.driver = Trifle::Stats::Driver::Mongo.new(client, expire_after: 10)
         config.buffer_enabled = false
       end
     end
@@ -46,8 +46,8 @@ module Performance
       Trifle::Stats::Driver::Postgres.setup!(client)
 
       Trifle::Stats::Configuration.new.tap do |config|
-        config.driver = Trifle::Stats::Driver::Postgres.new(client, system_tracking: true)
-       config.buffer_enabled = false
+        config.driver = Trifle::Stats::Driver::Postgres.new(client)
+        config.buffer_enabled = false
       end
     end
 
@@ -59,7 +59,7 @@ module Performance
       Trifle::Stats::Driver::Postgres.setup!(client, joined_identifier: nil)
 
       Trifle::Stats::Configuration.new.tap do |config|
-        config.driver = Trifle::Stats::Driver::Postgres.new(client, joined_identifier: nil, system_tracking: true)
+        config.driver = Trifle::Stats::Driver::Postgres.new(client, joined_identifier: nil)
         config.buffer_enabled = false
       end
     end
@@ -76,7 +76,7 @@ module Performance
       Trifle::Stats::Driver::Sqlite.setup!(SQLite3::Database.new('stats_joined.db'))
 
       Trifle::Stats::Configuration.new.tap do |config|
-        config.driver = Trifle::Stats::Driver::Sqlite.new(SQLite3::Database.new('stats_joined.db'), system_tracking: true)
+        config.driver = Trifle::Stats::Driver::Sqlite.new(SQLite3::Database.new('stats_joined.db'))
         config.buffer_enabled = false
       end
     end
@@ -86,7 +86,7 @@ module Performance
       Trifle::Stats::Driver::Sqlite.setup!(SQLite3::Database.new('stats_separated.db'), joined_identifier: nil)
 
       Trifle::Stats::Configuration.new.tap do |config|
-        config.driver = Trifle::Stats::Driver::Sqlite.new(SQLite3::Database.new('stats_separated.db'), joined_identifier: nil, system_tracking: true)
+        config.driver = Trifle::Stats::Driver::Sqlite.new(SQLite3::Database.new('stats_separated.db'), joined_identifier: nil)
         config.buffer_enabled = false
       end
     end
