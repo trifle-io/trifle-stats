@@ -35,7 +35,7 @@ module Trifle
           end
         end
 
-        def write(driver, action, system_tracking:)
+        def write(driver, action, system_tracking:) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
           unless driver.respond_to?(:write_updates)
             return driver.public_send(action[:operation], keys: action[:keys], values: action[:values])
           end
@@ -55,12 +55,16 @@ module Trifle
 
         private
 
+        # Keep metric ordering and system counting in one pass, as in Elixir and Go.
+        # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
+        # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
         def prepare_batch(actions, system_tracking, aggregate)
           metrics = []
           counters = {}
           pending = {}
           actions.each do |action|
-            values = aggregate && action[:operation] == :inc ? pack_tree(hash: unpack(hash: pack(hash: action[:values]))) : action[:values]
+            values = action[:values]
+            values = pack_tree(hash: unpack(hash: pack(hash: values))) if aggregate && action[:operation] == :inc
             action[:keys].each do |key|
               destination = [key.prefix, key.key, key.granularity, key.at]
               if aggregate && action[:operation] == :inc
@@ -83,7 +87,10 @@ module Trifle
           end
           metrics.concat(counters.values)
         end
+        # rubocop:enable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+        # rubocop:enable Metrics/AbcSize, Metrics/MethodLength
 
+        # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
         def compatible?(current, incoming)
           return false unless incoming.values.all? { |value| value.is_a?(Numeric) }
           return false unless current.values.all? { |value| value.is_a?(Numeric) }
@@ -97,6 +104,7 @@ module Trifle
             end
           end
         end
+        # rubocop:enable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
 
         def counter_update(key)
           system = Nocturnal::Key.new(key: '__system__key__', granularity: key.granularity, at: key.at)

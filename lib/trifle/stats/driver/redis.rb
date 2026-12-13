@@ -21,7 +21,7 @@ module Trifle
           "#{self.class.name}(J)"
         end
 
-        def write_updates(updates)
+        def write_updates(updates) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
           client.pipelined do |pipeline|
             updates.each do |row|
               key = row.fetch(:key).dup

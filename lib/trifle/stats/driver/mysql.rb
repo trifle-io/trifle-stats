@@ -13,7 +13,7 @@ module Trifle
         include Writes::Driver
         attr_accessor :client, :table_name, :ping_table_name
 
-        def initialize(client, table_name: 'trifle_stats', joined_identifier: :full, ping_table_name: nil) # rubocop:disable Layout/LineLength
+        def initialize(client, table_name: 'trifle_stats', joined_identifier: :full, ping_table_name: nil)
           @client = client
           @table_name = table_name
           @ping_table_name = ping_table_name || "#{table_name}_ping"

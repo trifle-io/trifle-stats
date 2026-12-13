@@ -11,7 +11,13 @@ module Trifle
         include Writes::Driver
         attr_accessor :client, :collection_name
 
-        def initialize(client, collection_name: 'trifle_stats', joined_identifier: :full, expire_after: nil, bulk_write: true) # rubocop:disable Layout/LineLength, Metrics/ParameterLists
+        def initialize(
+          client,
+          collection_name: 'trifle_stats',
+          joined_identifier: :full,
+          expire_after: nil,
+          bulk_write: true
+        )
           @client = client
           @collection_name = collection_name
           @joined_identifier = self.class.normalize_joined_identifier(joined_identifier)
@@ -48,7 +54,7 @@ module Trifle
           true
         end
 
-        def write_updates(updates)
+        def write_updates(updates) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
           return if updates.empty?
 
           operations = updates.map do |row|

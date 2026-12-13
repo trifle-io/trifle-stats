@@ -236,7 +236,15 @@ module Trifle
         end
       end
 
-      def initialize(driver:, duration: DEFAULT_DURATION, size: DEFAULT_SIZE, aggregate: true, async: true, system_tracking: true) # rubocop:disable Metrics/MethodLength
+      # rubocop:disable Metrics/AbcSize, Metrics/MethodLength, Metrics/ParameterLists
+      def initialize(
+        driver:,
+        duration: DEFAULT_DURATION,
+        size: DEFAULT_SIZE,
+        aggregate: true,
+        async: true,
+        system_tracking: true
+      )
         @driver = driver
         @duration = duration.to_f
         @size = size.to_i.positive? ? size.to_i : 1
@@ -252,6 +260,7 @@ module Trifle
         @worker = start_worker if async && @duration.positive?
         self.class.register(self)
       end
+      # rubocop:enable Metrics/AbcSize, Metrics/MethodLength, Metrics/ParameterLists
 
       def inc(keys:, values:, tracking_key: nil)
         enqueue(:inc, keys: keys, values: values, tracking_key: tracking_key)
@@ -368,7 +377,7 @@ module Trifle
         release_active_record_connection
       end
 
-      def start_worker
+      def start_worker # rubocop:disable Metrics/MethodLength
         Thread.new do
           loop do
             break if @stopped

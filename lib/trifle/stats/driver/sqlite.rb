@@ -53,7 +53,9 @@ module Trifle
             updates.map do |row|
               identifier = identifier_for(row.fetch(:key))
               data = self.class.pack(hash: row.fetch(:values))
-              batch_data_operations(identifier: identifier, data: data, connection: connection, operation: row.fetch(:operation))
+              batch_data_operations(
+                identifier: identifier, data: data, connection: connection, operation: row.fetch(:operation)
+              )
             end
           end
         end
