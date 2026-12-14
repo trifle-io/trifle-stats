@@ -2,7 +2,6 @@
 
 require 'json'
 require 'net/http'
-require 'stringio'
 require 'time'
 require 'uri'
 require 'zlib'
@@ -102,7 +101,7 @@ module Trifle
 
         def build_request(payload)
           request = Net::HTTP::Post.new(ENDPOINT, request_headers)
-          request.body = gzip(JSON.generate(payload))
+          request.body = Zlib.gzip(JSON.generate(payload))
           request
         end
 
@@ -131,12 +130,6 @@ module Trifle
             response_body: response.body.to_s.byteslice(0, ERROR_BODY_LIMIT),
             retry_after: response['Retry-After']
           )
-        end
-
-        def gzip(value)
-          output = StringIO.new
-          Zlib::GzipWriter.wrap(output) { |writer| writer.write(value) }
-          output.string
         end
 
         def unsupported!(operation)

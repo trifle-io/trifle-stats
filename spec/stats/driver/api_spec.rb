@@ -35,6 +35,7 @@ RSpec.describe Trifle::Stats::Driver::Api do
     expect(config.storage).to equal(driver)
     expect(transport.calls.size).to eq(2)
     requests = transport.calls.map { |call| call.fetch(:request) }
+    expect(requests.map { |request| request.body.encoding }).to all(eq(Encoding::BINARY))
     payloads = requests.map { |request| JSON.parse(Zlib.gunzip(request.body)) }
     expect(payloads.map { |payload| payload['operation'] }).to eq(%w[track assert])
     expect(payloads.first).to include('key' => 'orders', 'values' => { 'count' => 1 }, 'untracked' => true)
