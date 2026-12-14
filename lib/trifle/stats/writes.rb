@@ -1,13 +1,11 @@
 # frozen_string_literal: true
 
-require_relative 'mixins/packer'
+require_relative 'path'
 require_relative 'nocturnal/key'
 
 module Trifle
   module Stats
     module Writes
-      include Mixins::Packer
-
       module Driver
         def inc(keys:, values:)
           write_updates(keys.map { |key| { operation: :inc, key: key, values: values } })
@@ -64,17 +62,17 @@ module Trifle
           pending = {}
           actions.each do |action|
             values = action[:values]
-            values = pack_tree(hash: unpack(hash: pack(hash: values))) if aggregate && action[:operation] == :inc
+            # Buffer already normalized flat and escaped fields into a nested tree.
+            mergeable = aggregate && action[:operation] == :inc && numeric_tree?(values)
             action[:keys].each do |key|
               destination = [key.prefix, key.key, key.granularity, key.at]
-              if aggregate && action[:operation] == :inc
+              if mergeable
                 current = pending[destination]
-                if current && compatible?(current, values)
-                  values.each { |path, delta| current[path] = current.fetch(path, 0) + delta }
-                else
-                  pending[destination] = values.dup
-                  metrics << { operation: :inc, key: key, values: pending[destination] }
+                unless current && compatible?(current, values)
+                  current = pending[destination] = {}
+                  metrics << { operation: :inc, key: key, values: current }
                 end
+                add_increments!(current, values)
               else
                 pending.delete(destination)
                 metrics << { operation: action[:operation], key: key, values: values }
@@ -90,21 +88,34 @@ module Trifle
         # rubocop:enable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
         # rubocop:enable Metrics/AbcSize, Metrics/MethodLength
 
-        # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
-        def compatible?(current, incoming)
-          return false unless incoming.values.all? { |value| value.is_a?(Numeric) }
-          return false unless current.values.all? { |value| value.is_a?(Numeric) }
+        def numeric_tree?(values)
+          values.each_value.all? { |value| value.is_a?(Hash) ? numeric_tree?(value) : value.is_a?(Numeric) }
+        end
 
-          existing_paths = current.keys.map { |path| Path.segments(path) }
-          incoming.keys.none? do |path|
-            segments = Path.segments(path)
-            existing_paths.any? do |existing|
-              existing != segments &&
-                (existing.take(segments.size) == segments || segments.take(existing.size) == existing)
+        # Check every overlapping branch before mutating any part of the pending update.
+        def compatible?(current, incoming)
+          incoming.all? do |key, value|
+            existing = current[key]
+            next true if existing.nil?
+
+            if value.is_a?(Hash)
+              existing.is_a?(Hash) && compatible?(existing, value)
+            else
+              !existing.is_a?(Hash)
             end
           end
         end
-        # rubocop:enable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+
+        # Each destination owns its entire tree, including newly added branches.
+        def add_increments!(current, incoming)
+          incoming.each do |key, value|
+            if value.is_a?(Hash)
+              add_increments!(current[key] ||= {}, value)
+            else
+              current[key] = current.key?(key) ? current[key] + value : value
+            end
+          end
+        end
 
         def counter_update(key)
           system = Nocturnal::Key.new(key: '__system__key__', granularity: key.granularity, at: key.at)

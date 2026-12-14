@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative 'mixins/packer'
 require_relative 'writes'
 
 module Trifle
