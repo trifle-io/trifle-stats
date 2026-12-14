@@ -17,6 +17,8 @@ RSpec.describe Trifle::Stats::Driver::Mongo do
     described_class.setup!(mongo_client, collection_name: 'test_stats_separated', joined_identifier: nil)
   end
 
+  after { mongo_client.close }
+
   after(:all) do
     client = Mongo::Client.new(ENV['MONGODB_URL'] || 'mongodb://mongo:27017/trifle_stats_test')
     client['test_stats_separated'].drop

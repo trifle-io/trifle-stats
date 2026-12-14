@@ -15,7 +15,8 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Ruby 3.0 needs a runner that still provides prebuilt binaries.
+    runs-on: ubuntu-24.04
 
     services:
       postgres:
@@ -69,8 +70,9 @@ jobs:
           - 27017:27017
 
     strategy:
+      fail-fast: false
       matrix:
-        ruby-version: ["3.1"]
+        ruby-version: ["3.0", "3.1", "3.2", "3.3", "3.4", "4.0"]
 
     env:
       # Database configuration
@@ -90,7 +92,14 @@ jobs:
         uses: ruby/setup-ruby@v1
         with:
           ruby-version: ${{ matrix.ruby-version }}
-          bundler-cache: true # runs 'bundle install' and caches installed gems automatically
+          bundler-cache: ${{ matrix.ruby-version != '3.0' }}
+
+      - name: Install dependencies on Ruby 3.0
+        if: matrix.ruby-version == '3.0'
+        run: |
+          # The locked SQLite gem requires Ruby 3.1 or newer.
+          bundle lock --update sqlite3 --conservative
+          bundle install --jobs 4 --retry 3
 
       - name: Wait for services to be ready
         run: |

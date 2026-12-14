@@ -15,6 +15,8 @@ RSpec.describe Trifle::Stats::Driver::Postgres do
 
   after(:each) do
     pg_client.exec('DELETE FROM test_stats_separated')
+  ensure
+    pg_client.close
   end
 
   after(:all) do
